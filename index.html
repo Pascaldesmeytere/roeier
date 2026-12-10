@@ -23,10 +23,17 @@ button:disabled{opacity:.4}
 table{width:100%;border-collapse:collapse;font-size:13px}
 td,th{padding:6px 4px;border-bottom:1px solid #24394c;text-align:right}
 td:first-child,th:first-child{text-align:left}
+.who button.on{outline:2px solid var(--acc);color:var(--acc);font-weight:700}
+.who{margin:0 0 12px}
+#rename{flex:0;min-width:56px}
+svg{width:100%;height:auto;background:var(--card);border-radius:14px}
+svg text{fill:var(--mut);font-size:11px}
+td button{flex:none;min-width:0;padding:4px 8px;background:none;color:var(--mut)}
 </style>
 </head>
 <body>
 <h1>🚣 Mijn Roeier</h1>
+<div class="btns who"><button id="p0"></button><button id="p1"></button><button id="rename" aria-label="Naam wijzigen">✏️</button></div>
 <div id="status">Niet verbonden</div>
 <div class="grid">
  <div class="card big"><div class="v" id="pace">–</div><div class="l">tempo /500 m</div></div>
@@ -43,8 +50,17 @@ td:first-child,th:first-child{text-align:left}
  <button id="save" disabled>Stop en bewaar</button>
  <button id="demo">Demo</button>
 </div>
+<h2 id="progTitle">Vooruitgang</h2>
+<div class="grid">
+ <div class="card"><div class="v" id="count">0</div><div class="l">trainingen</div></div>
+ <div class="card"><div class="v" id="total">0</div><div class="l">meter in totaal</div></div>
+ <div class="card"><div class="v" id="best">–</div><div class="l">beste gemiddelde /500 m</div></div>
+ <div class="card"><div class="v" id="longest">0</div><div class="l">langste training (m)</div></div>
+</div>
+<p class="l">Gemiddeld tempo per training (laatste 20, hoger = sneller)</p>
+<div id="chart"></div>
 <h2>Geschiedenis</h2>
-<table><thead><tr><th>Datum</th><th>Tijd</th><th>Meter</th><th>/500m</th><th>kcal</th></tr></thead><tbody id="hist"></tbody></table>
+<table><thead><tr><th>Datum</th><th>Tijd</th><th>Meter</th><th>/500m</th><th>kcal</th><th></th></tr></thead><tbody id="hist"></tbody></table>
 <div class="btns"><button id="csv">Exporteer CSV</button></div>
 
 <script>
@@ -100,19 +116,55 @@ function reset(){
 }
 
 const load=()=>{try{return JSON.parse(localStorage.getItem('rows'))||[]}catch{return[]}};
-function showHistory(){
-  $('hist').innerHTML=load().map(r=>`<tr><td>${new Date(r.date).toLocaleDateString('nl-BE')}</td><td>${mmss(r.time)}</td><td>${r.dist}</td><td>${r.dist?mmss(r.time/r.dist*500):'–'}</td><td>${r.kcal}</td></tr>`).join('')||'<tr><td colspan="5">Nog geen trainingen</td></tr>';
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+let names=read('names',['Persoon 1','Persoon 2']), who=read('who',0);
+const mine=()=>load().filter(r=>(r.p||0)===who);
+const day=t=>new Date(t).toLocaleDateString('nl-BE',{day:'2-digit',month:'2-digit'});
+
+function chart(rows){
+  const pts=rows.filter(r=>r.dist>=100&&r.time>0).slice(0,20).reverse().map(r=>({d:r.date,v:r.time/r.dist*500}));
+  if(pts.length<2) return '<p class="l">De grafiek verschijnt na 2 trainingen van minstens 100 m.</p>';
+  const lo=Math.min(...pts.map(p=>p.v)), hi=Math.max(...pts.map(p=>p.v));
+  const x=i=>45+i*(340/(pts.length-1)), y=v=>hi===lo?80:25+(v-lo)/(hi-lo)*110;
+  return `<svg viewBox="0 0 400 165" role="img" aria-label="Tempo per training">
+  <text x="5" y="29">${mmss(lo)}</text>${hi>lo?`<text x="5" y="139">${mmss(hi)}</text>`:''}
+  <polyline fill="none" stroke="#35c2c1" stroke-width="2" points="${pts.map((p,i)=>x(i)+','+y(p.v)).join(' ')}"/>
+  ${pts.map((p,i)=>`<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="#35c2c1"/>`).join('')}
+  <text x="45" y="158">${day(pts[0].d)}</text><text x="385" y="158" text-anchor="end">${day(pts.at(-1).d)}</text></svg>`;
 }
+function showHistory(){
+  const rows=mine();
+  [0,1].forEach(i=>{$('p'+i).textContent=names[i];$('p'+i).className=i===who?'on':''});
+  $('save').textContent='Bewaar voor '+names[who];
+  $('progTitle').textContent='Vooruitgang van '+names[who];
+  $('count').textContent=rows.length;
+  $('total').textContent=rows.reduce((a,r)=>a+r.dist,0);
+  $('longest').textContent=Math.max(0,...rows.map(r=>r.dist));
+  const paces=rows.filter(r=>r.dist>=500).map(r=>r.time/r.dist*500);
+  $('best').textContent=paces.length?mmss(Math.min(...paces)):'–';
+  $('chart').innerHTML=chart(rows);
+  $('hist').innerHTML=rows.map(r=>`<tr><td>${day(r.date)}</td><td>${mmss(r.time)}</td><td>${r.dist}</td><td>${r.dist?mmss(r.time/r.dist*500):'–'}</td><td>${r.kcal}</td><td><button data-del="${r.date}" aria-label="Wissen">✕</button></td></tr>`).join('')||'<tr><td colspan="6">Nog geen trainingen</td></tr>';
+}
+[0,1].forEach(i=>$('p'+i).onclick=()=>{who=i;store('who',who);showHistory()});
+$('rename').onclick=()=>{
+  const n=prompt('Naam voor dit profiel',names[who])?.trim();
+  if(n){names[who]=n.slice(0,20);store('names',names);showHistory()}
+};
+$('hist').onclick=e=>{
+  const d=e.target.dataset.del;
+  if(d&&confirm('Deze training wissen?')){store('rows',load().filter(r=>r.date!=d));showHistory()}
+};
 $('save').onclick=()=>{
   if(timer){status('Demotraining wordt niet bewaard');stopDemo();return}
   const rows=load();
-  rows.unshift({date:Date.now(),time:Math.round(elapsed()),dist:live.dist||0,strokes:live.strokes||0,kcal:live.kcal||0});
-  try{localStorage.setItem('rows',JSON.stringify(rows));status('Training bewaard ✔')}
+  rows.unshift({p:who,date:Date.now(),time:Math.round(elapsed()),dist:live.dist||0,strokes:live.strokes||0,kcal:live.kcal||0});
+  try{localStorage.setItem('rows',JSON.stringify(rows));status('Training bewaard voor '+names[who]+' ✔')}
   catch{status('Bewaren lukt niet in deze browser');return}
   reset(); showHistory();
 };
 $('csv').onclick=()=>{
-  const csv='datum,seconden,meter,slagen,kcal\n'+load().map(r=>[new Date(r.date).toISOString(),r.time,r.dist,r.strokes,r.kcal].join(',')).join('\n');
+  const csv='naam,datum,seconden,meter,slagen,kcal\n'+load().map(r=>['"'+names[r.p||0].replaceAll('"','""')+'"',new Date(r.date).toISOString(),r.time,r.dist,r.strokes,r.kcal].join(',')).join('\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
   a.download='roeitrainingen.csv'; a.click();
