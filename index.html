@@ -29,6 +29,10 @@ td:first-child,th:first-child{text-align:left}
 svg{width:100%;height:auto;background:var(--card);border-radius:14px}
 svg text{fill:var(--mut);font-size:11px}
 td button{flex:none;min-width:0;padding:4px 8px;background:none;color:var(--mut)}
+.chips button{min-width:90px;padding:10px}
+.chips button.on{outline:2px solid var(--acc);color:var(--acc)}
+input{width:100%;margin:4px 0 10px;padding:12px;border-radius:10px;border:1px solid #24394c;background:var(--card);color:var(--tx);font-size:16px}
+details{margin:14px 0}summary{padding:8px 0}
 </style>
 </head>
 <body>
@@ -50,6 +54,9 @@ td button{flex:none;min-width:0;padding:4px 8px;background:none;color:var(--mut)
  <button id="save" disabled>Stop en bewaar</button>
  <button id="demo">Demo</button>
 </div>
+<div id="together" hidden><h2>Samen</h2>
+<table><thead><tr><th>Naam</th><th>Trainingen</th><th>Meter</th><th>Beste /500m</th></tr></thead><tbody id="board"></tbody></table></div>
+<div class="btns chips" id="chips"></div>
 <h2 id="progTitle">Vooruitgang</h2>
 <div class="grid">
  <div class="card"><div class="v" id="count">0</div><div class="l">trainingen</div></div>
@@ -62,6 +69,12 @@ td button{flex:none;min-width:0;padding:4px 8px;background:none;color:var(--mut)
 <h2>Geschiedenis</h2>
 <table><thead><tr><th>Datum</th><th>Tijd</th><th>Meter</th><th>/500m</th><th>kcal</th><th></th></tr></thead><tbody id="hist"></tbody></table>
 <div class="btns"><button id="csv">Exporteer CSV</button></div>
+<details><summary>☁️ Online opslag</summary>
+<label>Webadres van het script<input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
+<label>Geheime code<input id="code" type="password" autocomplete="off"></label>
+<div class="btns"><button id="syncBtn">Bewaar instellingen en synchroniseer</button></div>
+</details>
+<p class="l" id="sync" role="status"></p>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -119,7 +132,16 @@ const load=()=>{try{return JSON.parse(localStorage.getItem('rows'))||[]}catch{re
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 let names=read('names',['Persoon 1','Persoon 2']), who=read('who',0);
-const mine=()=>load().filter(r=>(r.p||0)===who);
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let view=null; // naam van de persoon die je bekijkt; null = eigen profiel
+function everyone(){
+  const local=load().map(r=>({...r,naam:names[r.p||0],own:true}));
+  const skip=new Set([...local.map(r=>String(r.date)),...read('deleted',[])]);
+  const remote=read('remote',[]).filter(r=>!skip.has(r.id)).map(r=>({date:Number(r.id),naam:r.naam,time:r.seconden,dist:r.meter,kcal:r.kcal}));
+  return [...local,...remote].sort((a,b)=>b.date-a.date);
+}
+const bestPace=rows=>{const p=rows.filter(r=>r.dist>=500).map(r=>r.time/r.dist*500);return p.length?mmss(Math.min(...p)):'–'};
+const sum=rows=>rows.reduce((a,r)=>a+r.dist,0);
 const day=t=>new Date(t).toLocaleDateString('nl-BE',{day:'2-digit',month:'2-digit'});
 
 function chart(rows){
@@ -134,26 +156,64 @@ function chart(rows){
   <text x="45" y="158">${day(pts[0].d)}</text><text x="385" y="158" text-anchor="end">${day(pts.at(-1).d)}</text></svg>`;
 }
 function showHistory(){
-  const rows=mine();
+  const all=everyone(), people=[...new Set([names[who],...all.map(r=>r.naam)])];
+  if(!people.includes(view)) view=null;
+  const name=view??names[who], rows=all.filter(r=>r.naam===name);
   [0,1].forEach(i=>{$('p'+i).textContent=names[i];$('p'+i).className=i===who?'on':''});
   $('save').textContent='Bewaar voor '+names[who];
-  $('progTitle').textContent='Vooruitgang van '+names[who];
+  const shared=!!read('cloud',null);
+  const active=people.filter(n=>all.some(r=>r.naam===n));
+  $('together').hidden=!shared||active.length<1;
+  $('board').innerHTML=active.map(n=>{const r=all.filter(x=>x.naam===n);return `<tr><td>${esc(n)}</td><td>${r.length}</td><td>${sum(r)}</td><td>${bestPace(r)}</td></tr>`}).join('');
+  $('chips').innerHTML=people.length>1?people.map(n=>`<button data-name="${esc(n)}" class="${n===name?'on':''}">${esc(n)}</button>`).join(''):'';
+  $('progTitle').textContent='Vooruitgang van '+name;
   $('count').textContent=rows.length;
-  $('total').textContent=rows.reduce((a,r)=>a+r.dist,0);
+  $('total').textContent=sum(rows);
   $('longest').textContent=Math.max(0,...rows.map(r=>r.dist));
-  const paces=rows.filter(r=>r.dist>=500).map(r=>r.time/r.dist*500);
-  $('best').textContent=paces.length?mmss(Math.min(...paces)):'–';
+  $('best').textContent=bestPace(rows);
   $('chart').innerHTML=chart(rows);
-  $('hist').innerHTML=rows.map(r=>`<tr><td>${day(r.date)}</td><td>${mmss(r.time)}</td><td>${r.dist}</td><td>${r.dist?mmss(r.time/r.dist*500):'–'}</td><td>${r.kcal}</td><td><button data-del="${r.date}" aria-label="Wissen">✕</button></td></tr>`).join('')||'<tr><td colspan="6">Nog geen trainingen</td></tr>';
+  $('hist').innerHTML=rows.map(r=>`<tr><td>${day(r.date)}</td><td>${mmss(r.time)}</td><td>${r.dist}</td><td>${r.dist?mmss(r.time/r.dist*500):'–'}</td><td>${r.kcal}</td><td>${r.own?`<button data-del="${r.date}" aria-label="Wissen">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">Nog geen trainingen</td></tr>';
 }
-[0,1].forEach(i=>$('p'+i).onclick=()=>{who=i;store('who',who);showHistory()});
+$('chips').onclick=e=>{const n=e.target.dataset.name;if(n){view=n;showHistory()}};
+
+let syncing=false, again=false;
+async function sync(){
+  const cloud=read('cloud',null);
+  if(!cloud) return;
+  if(syncing){again=true;return}
+  syncing=true;
+  const say=t=>$('sync').textContent=t;
+  const unnamed=r=>/^Persoon [12]$/.test(names[r.p||0]);
+  const rows=load(), deleted=read('deleted',[]);
+  say('Synchroniseren…');
+  try{
+    const res=await fetch(cloud.url,{method:'POST',body:JSON.stringify({code:cloud.code,wissen:deleted,
+      rijen:rows.filter(r=>!unnamed(r)).map(r=>({id:String(r.date),naam:names[r.p||0],seconden:r.time,meter:r.dist,slagen:r.strokes,kcal:r.kcal}))})});
+    const data=await res.json();
+    if(!data.ok) throw new Error(data.error);
+    store('remote',data.rijen);
+    store('deleted',read('deleted',[]).filter(id=>!deleted.includes(id)));
+    say(rows.some(unnamed)?'Stel een naam in met ✏️ om je trainingen te delen.':'Gesynchroniseerd ✔');
+  }catch(e){say('Niet gesynchroniseerd: '+e.message+'. Je trainingen blijven op deze telefoon.')}
+  syncing=false; showHistory();
+  if(again){again=false;sync()}
+}
+$('syncBtn').onclick=()=>{
+  const url=$('url').value.trim(), code=$('code').value.trim();
+  if(!url&&!code){try{localStorage.removeItem('cloud');localStorage.removeItem('remote')}catch{}$('sync').textContent='Online opslag uitgeschakeld';showHistory();return}
+  if(!url.startsWith('https://script.google.com/')||!url.endsWith('/exec')){$('sync').textContent='Het webadres moet beginnen met https://script.google.com/ en eindigen op /exec';return}
+  store('cloud',{url,code}); sync();
+};
+addEventListener('online',sync);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+[0,1].forEach(i=>$('p'+i).onclick=()=>{who=i;view=null;store('who',who);showHistory()});
 $('rename').onclick=()=>{
   const n=prompt('Naam voor dit profiel',names[who])?.trim();
-  if(n){names[who]=n.slice(0,20);store('names',names);showHistory()}
+  if(n){names[who]=n.slice(0,20);store('names',names);view=null;showHistory();sync()}
 };
 $('hist').onclick=e=>{
   const d=e.target.dataset.del;
-  if(d&&confirm('Deze training wissen?')){store('rows',load().filter(r=>r.date!=d));showHistory()}
+  if(d&&confirm('Deze training wissen?')){store('rows',load().filter(r=>r.date!=d));store('deleted',[...read('deleted',[]),d]);showHistory();sync()}
 };
 $('save').onclick=()=>{
   if(timer){status('Demotraining wordt niet bewaard');stopDemo();return}
@@ -161,7 +221,7 @@ $('save').onclick=()=>{
   rows.unshift({p:who,date:Date.now(),time:Math.round(elapsed()),dist:live.dist||0,strokes:live.strokes||0,kcal:live.kcal||0});
   try{localStorage.setItem('rows',JSON.stringify(rows));status('Training bewaard voor '+names[who]+' ✔')}
   catch{status('Bewaren lukt niet in deze browser');return}
-  reset(); showHistory();
+  view=null; reset(); showHistory(); sync();
 };
 $('csv').onclick=()=>{
   const csv='naam,datum,seconden,meter,slagen,kcal\n'+load().map(r=>['"'+names[r.p||0].replaceAll('"','""')+'"',new Date(r.date).toISOString(),r.time,r.dist,r.strokes,r.kcal].join(',')).join('\n');
@@ -203,7 +263,8 @@ $('demo').onclick=()=>{
   status('Demomodus (nepgegevens)');
   timer=setInterval(()=>{t++;update({time:t,dist:t*4,strokes:Math.floor(t*0.4),kcal:Math.floor(t/6),spm:23+t%3,pace:125+t%5,watt:140+t%11})},1000);
 };
-showHistory(); render();
+{const c=read('cloud',null);if(c){$('url').value=c.url;$('code').value=c.code}}
+showHistory(); render(); sync();
 </script>
 </body>
 </html>
