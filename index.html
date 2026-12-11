@@ -67,7 +67,7 @@ details{margin:14px 0}summary{padding:8px 0}
 <p class="l">Gemiddeld tempo per training (laatste 20, hoger = sneller)</p>
 <div id="chart"></div>
 <h2>Geschiedenis</h2>
-<table><thead><tr><th>Datum</th><th>Tijd</th><th>Meter</th><th>/500m</th><th>kcal</th><th></th></tr></thead><tbody id="hist"></tbody></table>
+<table><thead><tr><th>Datum</th><th>Tijd</th><th>Meter</th><th>Slagen</th><th>kcal</th><th></th></tr></thead><tbody id="hist"></tbody></table>
 <div class="btns"><button id="csv">Exporteer CSV</button></div>
 <details><summary>☁️ Online opslag</summary>
 <label>Webadres van het script<input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
@@ -137,7 +137,7 @@ let view=null; // naam van de persoon die je bekijkt; null = eigen profiel
 function everyone(){
   const local=load().map(r=>({...r,naam:names[r.p||0],own:true}));
   const skip=new Set([...local.map(r=>String(r.date)),...read('deleted',[])]);
-  const remote=read('remote',[]).filter(r=>!skip.has(r.id)).map(r=>({date:Number(r.id),naam:r.naam,time:r.seconden,dist:r.meter,kcal:r.kcal}));
+  const remote=read('remote',[]).filter(r=>!skip.has(r.id)).map(r=>({date:Number(r.id),naam:r.naam,time:r.seconden,dist:r.meter,strokes:r.slagen,kcal:r.kcal}));
   return [...local,...remote].sort((a,b)=>b.date-a.date);
 }
 const bestPace=rows=>{const p=rows.filter(r=>r.dist>=500).map(r=>r.time/r.dist*500);return p.length?mmss(Math.min(...p)):'–'};
@@ -172,7 +172,7 @@ function showHistory(){
   $('longest').textContent=Math.max(0,...rows.map(r=>r.dist));
   $('best').textContent=bestPace(rows);
   $('chart').innerHTML=chart(rows);
-  $('hist').innerHTML=rows.map(r=>`<tr><td>${day(r.date)}</td><td>${mmss(r.time)}</td><td>${r.dist}</td><td>${r.dist?mmss(r.time/r.dist*500):'–'}</td><td>${r.kcal}</td><td>${r.own?`<button data-del="${r.date}" aria-label="Wissen">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">Nog geen trainingen</td></tr>';
+  $('hist').innerHTML=rows.map(r=>`<tr><td>${day(r.date)}</td><td>${mmss(r.time)}</td><td>${r.dist}</td><td>${r.strokes??'–'}</td><td>${r.kcal}</td><td>${r.own?`<button data-del="${r.date}" aria-label="Wissen">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">Nog geen trainingen</td></tr>';
 }
 $('chips').onclick=e=>{const n=e.target.dataset.name;if(n){view=n;showHistory()}};
 
